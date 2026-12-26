@@ -1,8 +1,11 @@
 package com.aditya.simgateway.presentation.messages
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +28,6 @@ import com.aditya.simgateway.data.entity.MessageEntity
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessagesScreen(
     onOpenMessageDetails: (String) -> Unit,
@@ -35,46 +37,21 @@ fun MessagesScreen(
     val state by viewModel.uiState.collectAsState()
     val history = androidx.lifecycle.viewmodel.compose.viewModel<MessagesViewModel>(key = "history")
     val all by history.messages.collectAsState()
-    val messages by viewModel.messages.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    val visible = messages.filter { it.recipient.contains(query.trim()) || it.status.name.contains(query.trim(), true) }
+    val matches = remember(all, query) {
+        val term = query.trim()
+        all.filter { it.recipient.contains(term) || it.status.name.contains(term, true) }
+    }
+    val visible = remember(matches, state.filter) { matches.filter { state.filter.includes(it) } }
+    val listState = rememberLazyListState()
+    LaunchedEffect(query, state.filter) { listState.scrollToItem(0) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(20.dp))
         Heading("Messages", "outgoing / delivery reports")
         Search(query, "Search number or status") { query = it }
         Spacer(Modifier.height(12.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            MessageFilter.entries.forEach { filter ->
-                val count = all.count { message ->
-                    when (filter) {
-                        MessageFilter.ALL -> true
-                        MessageFilter.QUEUED -> message.status in listOf(MessageStatus.QUEUED, MessageStatus.CREATED, MessageStatus.SENDING, MessageStatus.RETRYING)
-                        else -> message.status.name == filter.name
-                    }
-                }
-                val selected = state.filter == filter
-                val shape = RoundedCornerShape(8.dp)
-                val fill = if (selected) GatewayGreen.copy(alpha = .18f) else DarkSurface
-                Row(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clip(shape).background(fill)
-                        .border(1.dp, if (selected) GatewayGreen else DarkCardBorder, shape)
-                        .selectable(selected, role = Role.Tab) { viewModel.setFilter(filter) }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-                ) {
-                    Text(filter.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (selected) TextPrimary else TextSecondary)
-                    Text(count.toString(), fontFamily = mono, fontSize = 11.sp,
-                        color = if (selected) GatewayGreen else TextSecondary)
-                }
-            }
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
+        StatusPicker(state.filter, matches, viewModel::setFilter)
+        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 14.dp)) {
             if (visible.isEmpty()) item { Text(if (all.isEmpty()) "No outgoing messages yet." else "No matching messages.", color = TextSecondary) }
             itemsIndexed(visible, key = { _, item -> item.id }) { index, message ->
@@ -128,3 +105,59 @@ private fun MessageCard(message: MessageEntity, open: () -> Unit) {
 }
 
 private fun stamp(time: Long, pattern: String) = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(time))
+private fun MessageFilter.includes(message: MessageEntity): Boolean = when (this) {
+    MessageFilter.ALL -> true
+    MessageFilter.QUEUED -> when (message.status) {
+        MessageStatus.CREATED, MessageStatus.QUEUED, MessageStatus.SENDING, MessageStatus.RETRYING -> true
+        else -> false
+    }
+    MessageFilter.SENT -> message.status == MessageStatus.SENT
+    MessageFilter.DELIVERED -> message.status == MessageStatus.DELIVERED
+    MessageFilter.FAILED -> message.status == MessageStatus.FAILED
+}
+
+@Composable
+private fun StatusPicker(selected: MessageFilter, matches: List<MessageEntity>, select: (MessageFilter) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val counts = remember(matches) {
+        MessageFilter.entries.associateWith { filter -> matches.count { filter.includes(it) } }
+    }
+    val label = if (selected == MessageFilter.ALL) "All statuses" else selected.label
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).glass()
+                .semantics { stateDescription = label }
+                .clickable(onClickLabel = "Filter by status") { expanded = true }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            Text(counts.getValue(selected).toString(), Modifier.background(GatewayGreen.copy(alpha = .18f),
+                RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 3.dp),
+                fontFamily = mono, fontSize = 12.sp, color = TextPrimary)
+            Icon(Icons.Default.ArrowDropDown, null, tint = GatewayGreen)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(min = 232.dp).background(DarkSurface)) {
+            MessageFilter.entries.forEach { filter ->
+                val active = selected == filter
+                DropdownMenuItem(
+                    modifier = Modifier.heightIn(min = 48.dp).background(
+                        if (active) GatewayGreen.copy(alpha = .16f) else Color.Transparent
+                    ),
+                    text = { Text(filter.label, color = TextPrimary) },
+                    leadingIcon = {
+                        if (active) Icon(Icons.Default.Check, "Selected", tint = GatewayGreen)
+                        else Spacer(Modifier.size(24.dp))
+                    },
+                    trailingIcon = { Text(counts.getValue(filter).toString(), fontFamily = mono, color = TextSecondary) },
+                    onClick = {
+                        expanded = false
+                        select(filter)
+                    }
+                )
+            }
+        }
+    }
+}
