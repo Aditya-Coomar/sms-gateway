@@ -64,17 +64,7 @@ fun SettingsScreen(
                     val rose = name == "Rose"
                     Action(name, Modifier.weight(1f), roseMode.value == rose) {
                         if (roseMode.value != rose) {
-                            val manager = context.packageManager
-                            fun setIcon(alias: String, enabled: Boolean) {
-                                manager.setComponentEnabledSetting(
-                                    android.content.ComponentName(context, context.packageName + "." + alias),
-                                    if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                                    else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                    android.content.pm.PackageManager.DONT_KILL_APP
-                                )
-                            }
-                            setIcon(name, true)
-                            setIcon(if (rose) "Teal" else "Rose", false)
+                            // Apply the launcher change after the activity leaves the foreground.
                             context.getSharedPreferences("appearance", 0).edit().putBoolean("rose", rose).apply()
                             roseMode.value = rose
                         }

@@ -139,7 +139,7 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Tile("battery", if (state.battery.level < 0) "—" else "${state.battery.level}%",
                 if (state.battery.charging) state.battery.powerSource else "unplugged")
             Tile("network", if (state.network.connected) state.network.networkType.replace("WIFI", "Wi-Fi") else "Offline",
@@ -157,9 +157,11 @@ fun DashboardScreen(
 
 @Composable
 private fun RowScope.Tile(label: String, value: String, detail: String) {
-    Column(Modifier.weight(1f).glass().padding(11.dp)) {
+    Column(Modifier.weight(1f).fillMaxHeight().glass().padding(10.dp)) {
         Text(label, fontSize = 11.sp, color = TextSecondary)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, maxLines = 2)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp,
+            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
         Text(detail, fontSize = 10.sp, color = GatewayGreen, fontFamily = mono)
     }
 }

@@ -1,6 +1,8 @@
 package com.aditya.simgateway.presentation.messages
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +25,7 @@ import com.aditya.simgateway.data.entity.MessageEntity
 import java.text.SimpleDateFormat
 import java.util.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessagesScreen(
     onOpenMessageDetails: (String) -> Unit,
@@ -40,7 +43,11 @@ fun MessagesScreen(
         Heading("Messages", "outgoing / delivery reports")
         Search(query, "Search number or status") { query = it }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().glass().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             MessageFilter.entries.forEach { filter ->
                 val count = all.count { message ->
                     when (filter) {
@@ -49,7 +56,22 @@ fun MessagesScreen(
                         else -> message.status.name == filter.name
                     }
                 }
-                Action("${filter.label} $count", primary = state.filter == filter) { viewModel.setFilter(filter) }
+                val selected = state.filter == filter
+                val shape = RoundedCornerShape(8.dp)
+                val fill = if (selected) GatewayGreen.copy(alpha = .18f) else DarkSurface
+                Row(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(shape).background(fill)
+                        .border(1.dp, if (selected) GatewayGreen else DarkCardBorder, shape)
+                        .selectable(selected, role = Role.Tab) { viewModel.setFilter(filter) }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                ) {
+                    Text(filter.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (selected) TextPrimary else TextSecondary)
+                    Text(count.toString(), fontFamily = mono, fontSize = 11.sp,
+                        color = if (selected) GatewayGreen else TextSecondary)
+                }
             }
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
