@@ -27,7 +27,7 @@ fun MessageStatusBadge(status: MessageStatus) {
     }
 
     Text(
-        text = status.name,
+        text = status.name.lowercase().replaceFirstChar { it.uppercase() },
         color = color,
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier

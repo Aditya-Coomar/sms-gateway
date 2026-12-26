@@ -71,3 +71,27 @@ val Typography = Typography(
         letterSpacing = 0.5.sp
     )
 )
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val syne = FontFamily(
+    androidx.compose.ui.text.font.Font(com.aditya.simgateway.R.font.syne, FontWeight.Bold,
+        variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(700))),
+    androidx.compose.ui.text.font.Font(com.aditya.simgateway.R.font.syne, FontWeight.SemiBold,
+        variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(600)))
+)
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val figtree = FontFamily(*listOf(400, 600, 700).map {
+    androidx.compose.ui.text.font.Font(com.aditya.simgateway.R.font.figtree, FontWeight(it),
+        variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it)))
+}.toTypedArray())
+val mono = FontFamily(
+    androidx.compose.ui.text.font.Font(com.aditya.simgateway.R.font.spacemono_regular),
+    androidx.compose.ui.text.font.Font(com.aditya.simgateway.R.font.spacemono_bold, FontWeight.Bold)
+)
+val ravenType = Typography.copy(
+    headlineLarge = TextStyle(fontFamily = syne, fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 34.sp),
+    titleMedium = TextStyle(fontFamily = figtree, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+    bodyLarge = Typography.bodyLarge.copy(fontFamily = figtree),
+    bodyMedium = Typography.bodyMedium.copy(fontFamily = figtree),
+    bodySmall = Typography.bodySmall.copy(fontFamily = mono),
+    labelLarge = Typography.labelLarge.copy(fontFamily = figtree, fontWeight = FontWeight.Bold)
+)

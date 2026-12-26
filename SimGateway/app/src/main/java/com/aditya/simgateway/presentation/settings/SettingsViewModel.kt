@@ -85,21 +85,35 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             val snapshot = _uiState.value
             _uiState.update { it.copy(isSaving = true, saveMessage = null) }
 
+            val limit = DeviceRepository.DEFAULT_MAX_RETRY_COUNT
+            if (snapshot.retryCount.toIntOrNull() !in 0..limit ||
+                (snapshot.defaultSimSlot.isNotBlank() && snapshot.defaultSimSlot.toIntOrNull() !in 1..Int.MAX_VALUE)
+            ) {
+                _uiState.update { it.copy(isSaving = false, saveMessage = "Use a positive SIM slot and 0–$limit retries.") }
+                return@launch
+            }
             val retryCount = snapshot.retryCount.toIntOrNull()
-                ?.coerceIn(1, DeviceRepository.DEFAULT_MAX_RETRY_COUNT)
+                ?.coerceIn(0, DeviceRepository.DEFAULT_MAX_RETRY_COUNT)
                 ?: DeviceRepository.DEFAULT_MAX_RETRY_COUNT
             val defaultSimSlot = snapshot.defaultSimSlot.toIntOrNull()
                 ?.takeIf { it > 0 }
                 ?.minus(1)
 
-            deviceRepository.saveConfig(
-                serverUrl = snapshot.serverUrl.ifBlank { null },
-                deviceToken = snapshot.deviceToken.ifBlank { null },
-                paired = snapshot.paired,
-                defaultSimSlot = defaultSimSlot,
-                maxRetryCount = retryCount,
-                deliveryReportsEnabled = snapshot.deliveryReportsEnabled
-            )
+            try {
+                deviceRepository.saveConfig(
+                    serverUrl = snapshot.serverUrl.ifBlank { null },
+                    deviceToken = snapshot.deviceToken.ifBlank { null },
+                    paired = snapshot.paired,
+                    defaultSimSlot = defaultSimSlot,
+                    maxRetryCount = retryCount,
+                    deliveryReportsEnabled = snapshot.deliveryReportsEnabled
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(isSaving = false, saveMessage = "Could not save settings. Try again.") }
+                return@launch
+            }
 
             EventLogger.logEvent(
                 category = EventCategory.SYSTEM,

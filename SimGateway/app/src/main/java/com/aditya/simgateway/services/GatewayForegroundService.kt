@@ -52,7 +52,11 @@ class GatewayForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? {
@@ -71,8 +75,12 @@ class GatewayForegroundService : Service() {
 
     private fun createNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("SMS Gateway")
-            .setContentText("Running")
+            .setContentTitle("Raven")
+            .setContentText("Local gateway service is running")
+            .setContentIntent(android.app.PendingIntent.getActivity(
+                this, 0, Intent(this, com.aditya.simgateway.MainActivity::class.java),
+                android.app.PendingIntent.FLAG_IMMUTABLE
+            ))
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
             .build()

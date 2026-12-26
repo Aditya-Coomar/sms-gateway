@@ -1,22 +1,18 @@
 package com.aditya.simgateway.ui.theme
 
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 
-// Primary palette
-val GatewayGreen = Color(0xFF4ADE80)
-val GatewayGreenDark = Color(0xFF22C55E)
-
-// Status colors
-val WarningAmber = Color(0xFFF59E0B)
-val ErrorRed = Color(0xFFEF4444)
-
-// Surface palette
-val DarkBackground = Color(0xFF0B0B0B)
-val DarkSurface = Color(0xFF121212)
-val DarkCard = Color(0xFF1A1A1A)
-val DarkCardBorder = Color(0xFF2A2A2A)
-
-// Text colors
-val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFFB0B0B0)
-val TextTertiary = Color(0xFF707070)
+val roseMode = mutableStateOf(false)
+val GatewayGreen get() = if (roseMode.value) Color(0xFFBC5F7C) else Color(0xFF2F9E8C)
+val GatewayGreenDark get() = if (roseMode.value) Color(0xFF8E2F4C) else Color(0xFF156F62)
+val Alt get() = if (roseMode.value) Color(0xFF651F37) else Color(0xFF0B4A63)
+val DarkSurface get() = if (roseMode.value) Color(0xFF1C040A) else Color(0xFF021418)
+val DarkCard get() = if (roseMode.value) Color(0xFF1D0910) else Color(0xFF061B1E)
+val DarkCardBorder get() = GatewayGreen.copy(alpha = .23f)
+val DarkBackground = Color.Black
+val WarningAmber = Color(0xFFF2C27B)
+val ErrorRed = Color(0xFFFF8991)
+val TextPrimary = Color(0xFFF5F7F8)
+val TextSecondary = Color(0xFF9AA3A8)
+val TextTertiary = TextSecondary

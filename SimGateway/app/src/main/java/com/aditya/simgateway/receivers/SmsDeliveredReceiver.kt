@@ -11,9 +11,9 @@ class SmsDeliveredReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val messageId = intent.getStringExtra(SmsConstants.EXTRA_MESSAGE_ID) ?: return
+        val broadcastResultCode = resultCode
         val pendingResult = goAsync()
         val application = context.applicationContext as SimGatewayApplication
-        val broadcastResultCode = resultCode
 
         application.appContainer.applicationScope.launch {
             try {

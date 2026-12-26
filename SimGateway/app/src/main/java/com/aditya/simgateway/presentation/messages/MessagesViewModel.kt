@@ -32,7 +32,8 @@ data class MessagesUiState(
     val filter: MessageFilter = MessageFilter.ALL,
     val recipient: String = "",
     val body: String = "",
-    val selectedSimSlot: Int = 0,
+    val selectedSimSlot: Int = -1,
+    val submittedId: String? = null,
     val sendResultMessage: String? = null,
     val isSending: Boolean = false,
     val defaultSimSlot: Int? = null,
@@ -79,7 +80,9 @@ class MessagesViewModel(application: Application) : AndroidViewModel(application
             val defaultSimSlot = smsGatewayManager.getDefaultSimSlot()
             formState.update {
                 it.copy(
-                    selectedSimSlot = defaultSimSlot ?: it.selectedSimSlot,
+                    selectedSimSlot = it.simOptions.find { sim ->
+                        sim.slotIndex == defaultSimSlot && it.selectedSimSlot < 0
+                    }?.slotIndex ?: it.selectedSimSlot,
                     defaultSimSlot = defaultSimSlot
                 )
             }
@@ -102,53 +105,48 @@ class MessagesViewModel(application: Application) : AndroidViewModel(application
         formState.update { it.copy(body = value, sendResultMessage = null) }
     }
 
-    fun updateSelectedSimSlot(value: String) {
-        val slot = value.toIntOrNull()?.minus(1) ?: 0
-        formState.update {
-            it.copy(
-                selectedSimSlot = slot.coerceAtLeast(0),
-                sendResultMessage = null
-            )
-        }
+    fun selectSim(slot: Int) {
+        formState.update { it.copy(selectedSimSlot = slot, sendResultMessage = null) }
     }
 
     fun refreshSimOptions() {
-        val sims = simInfoProvider.getSimInfo(getApplication())
+        val sims = simInfoProvider.getSimInfo(getApplication()).filter { it.slotIndex >= 0 }
         formState.update { state ->
-            state.copy(
-                simOptions = sims,
-                selectedSimSlot = state.defaultSimSlot ?: sims.firstOrNull()?.slotIndex ?: state.selectedSimSlot
-            )
+            val previous = state.simOptions.find { it.slotIndex == state.selectedSimSlot }
+            val selected = if (previous != null) {
+                sims.find { it.subscriptionId == previous.subscriptionId }
+            } else {
+                sims.find { it.slotIndex == state.defaultSimSlot } ?: sims.singleOrNull()
+            }
+            state.copy(simOptions = sims, selectedSimSlot = selected?.slotIndex ?: -1)
         }
     }
 
     fun sendTestSms() {
         val snapshot = formState.value
+        if (snapshot.isSending || snapshot.submittedId != null) return
+        val selected = snapshot.simOptions.find { it.slotIndex == snapshot.selectedSimSlot } ?: return
+        formState.update { it.copy(isSending = true, sendResultMessage = null) }
         viewModelScope.launch {
-            formState.update { it.copy(isSending = true, sendResultMessage = null) }
-            when (val result = smsGatewayManager.sendSms(
-                recipient = snapshot.recipient,
-                message = snapshot.body,
-                simSlot = snapshot.selectedSimSlot
-            )) {
-                is SmsSendResult.Success -> {
-                    formState.update {
-                        it.copy(
-                            isSending = false,
-                            body = "",
-                            sendResultMessage = "SMS queued with id ${result.messageId.take(8)}"
-                        )
+            try {
+                val result = smsGatewayManager.sendSms(
+                    recipient = snapshot.recipient,
+                    message = snapshot.body,
+                    simSlot = selected.slotIndex,
+                    subscriptionId = selected.subscriptionId
+                )
+                formState.update {
+                    when (result) {
+                        is SmsSendResult.Success -> it.copy(submittedId = result.messageId, body = "")
+                        is SmsSendResult.Failure -> it.copy(sendResultMessage = result.reason)
                     }
                 }
-
-                is SmsSendResult.Failure -> {
-                    formState.update {
-                        it.copy(
-                            isSending = false,
-                            sendResultMessage = result.reason
-                        )
-                    }
-                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                formState.update { it.copy(sendResultMessage = "Check message history before trying again.") }
+            } finally {
+                formState.update { it.copy(isSending = false) }
             }
         }
     }

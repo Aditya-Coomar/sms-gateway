@@ -21,7 +21,8 @@ class SmsGatewayManager(
     suspend fun sendSms(
         recipient: String,
         message: String,
-        simSlot: Int
+        simSlot: Int,
+        subscriptionId: Int
     ): SmsSendResult {
         return when (val validation = validator.validate(recipient, message)) {
             is SmsValidationResult.Invalid -> {
@@ -34,8 +35,8 @@ class SmsGatewayManager(
             }
 
             is SmsValidationResult.Valid -> {
-                if (!simRouter.hasActiveSim(simSlot)) {
-                    val reason = "Selected SIM slot is not active"
+                if (runCatching { simRouter.resolveSubscriptionId(simSlot) }.getOrNull() != subscriptionId) {
+                    val reason = "SIM changed. Select the active SIM again."
                     EventLogger.logError(
                         source = "SmsGatewayManager",
                         message = "SMS send aborted",
@@ -66,13 +67,14 @@ class SmsGatewayManager(
                     payload = "messageId=${queuedMessage.id}, simSlot=${queuedMessage.simSlot + 1}"
                 )
 
-                return dispatchMessage(queuedMessage)
+                return dispatchMessage(queuedMessage, subscriptionId)
             }
         }
     }
 
-    suspend fun retryMessage(messageId: String) {
+    private suspend fun retryMessage(messageId: String, subscriptionId: Int) {
         val existingMessage = messageRepository.getMessageById(messageId) ?: return
+        if (existingMessage.status != MessageStatus.FAILED) return
         val retryingMessage = existingMessage.copy(
             status = MessageStatus.RETRYING,
             retryCount = existingMessage.retryCount + 1,
@@ -85,14 +87,17 @@ class SmsGatewayManager(
             message = "Retrying SMS",
             payload = "messageId=${retryingMessage.id}, retryCount=${retryingMessage.retryCount}"
         )
-        dispatchMessage(retryingMessage)
+        dispatchMessage(retryingMessage, subscriptionId)
     }
 
     suspend fun handleSentResult(
         messageId: String,
-        resultCode: Int
+        resultCode: Int,
+        subscriptionId: Int,
+        attempt: Int
     ) {
         val existingMessage = messageRepository.getMessageById(messageId) ?: return
+        if (!existingMessage.acceptsSentCallback(attempt)) return
         when (resultCode) {
             Activity.RESULT_OK -> {
                 val sentMessage = existingMessage.copy(
@@ -109,20 +114,12 @@ class SmsGatewayManager(
                 )
             }
 
-            SmsManager.RESULT_ERROR_GENERIC_FAILURE,
             SmsManager.RESULT_ERROR_NO_SERVICE,
-            SmsManager.RESULT_ERROR_NULL_PDU,
             SmsManager.RESULT_ERROR_RADIO_OFF -> {
-                handleSendFailure(existingMessage, "SMS sending failed (code=$resultCode)")
+                val subscription = subscriptionId.takeIf { it >= 0 }
+                handleSendFailure(existingMessage, "Mobile service unavailable", subscription)
             }
-
-            else -> {
-                EventLogger.logWarning(
-                    source = "SmsSentReceiver",
-                    message = "Ignoring non-fatal sent callback result",
-                    payload = "messageId=${existingMessage.id}, resultCode=$resultCode"
-                )
-            }
+            else -> handleSendFailure(existingMessage, "SMS submission failed (code=$resultCode)")
         }
     }
 
@@ -134,6 +131,7 @@ class SmsGatewayManager(
         if (resultCode == Activity.RESULT_OK) {
             val deliveredMessage = existingMessage.copy(
                 status = MessageStatus.DELIVERED,
+                sentAt = existingMessage.sentAt ?: System.currentTimeMillis(),
                 deliveredAt = System.currentTimeMillis(),
                 failureReason = null
             )
@@ -155,23 +153,23 @@ class SmsGatewayManager(
 
     suspend fun getDefaultSimSlot(): Int? = deviceRepository.loadConfig()?.defaultSimSlot
 
-    private suspend fun dispatchMessage(message: MessageEntity): SmsSendResult {
+    private suspend fun dispatchMessage(message: MessageEntity, subscriptionId: Int): SmsSendResult {
         return runCatching {
-            val now = System.currentTimeMillis()
-            val sentMessage = message.copy(
-                status = MessageStatus.SENT,
-                sentAt = now,
+            val sending = message.copy(
+                status = MessageStatus.SENDING,
                 failureReason = null
             )
-            messageRepository.upsertMessage(sentMessage)
+            messageRepository.upsertMessage(sending)
 
             val config = deviceRepository.loadConfig()
-            val smsManager = simRouter.getSmsManager(sentMessage.simSlot)
+            val smsManager = simRouter.getSmsManager(sending.simSlot, subscriptionId)
             dispatcher.dispatch(
-                messageId = sentMessage.id,
-                recipient = sentMessage.recipient,
-                body = sentMessage.body,
-                simSlot = sentMessage.simSlot,
+                messageId = sending.id,
+                recipient = sending.recipient,
+                body = sending.body,
+                simSlot = sending.simSlot,
+                subscriptionId = subscriptionId,
+                attempt = sending.retryCount,
                 smsManager = smsManager,
                 requestDeliveryReport = config?.deliveryReportsEnabled ?: true
             )
@@ -179,20 +177,21 @@ class SmsGatewayManager(
                 category = EventCategory.SMS,
                 source = "SmsGatewayManager",
                 message = "SMS dispatched to framework",
-                payload = "messageId=${sentMessage.id}"
+                payload = "messageId=${sending.id}"
             )
-            SmsSendResult.Success(sentMessage.id)
+            SmsSendResult.Success(sending.id)
         }.getOrElse { throwable ->
-            handleSendFailure(message, throwable.message ?: "Unknown SMS send failure")
-            SmsSendResult.Failure(throwable.message ?: "Unknown SMS send failure")
+            if (throwable is kotlinx.coroutines.CancellationException) throw throwable
+            handleSendFailure(message, "Could not submit SMS. Check SIM and permissions.")
+            SmsSendResult.Failure("Could not submit SMS. Check SIM and permissions.")
         }
     }
 
     private suspend fun handleSendFailure(
         message: MessageEntity,
-        reason: String
+        reason: String,
+        retrySubscription: Int? = null
     ) {
-        val config = deviceRepository.loadConfig()
         val failedMessage = message.copy(
             status = MessageStatus.FAILED,
             failureReason = reason
@@ -205,16 +204,20 @@ class SmsGatewayManager(
             payload = "messageId=${message.id}, reason=$reason"
         )
 
-        val maxRetryCount = config?.maxRetryCount ?: DeviceRepository.DEFAULT_MAX_RETRY_COUNT
+        if (retrySubscription == null) return
+        val maxRetryCount = deviceRepository.loadConfig()?.maxRetryCount ?: DeviceRepository.DEFAULT_MAX_RETRY_COUNT
         retryManager.scheduleRetry(
             messageId = message.id,
             retryCount = message.retryCount,
             maxRetryCount = maxRetryCount,
-            onRetry = ::retryMessage
+            onRetry = { id -> retryMessage(id, retrySubscription) }
         )
     }
 
 }
+
+internal fun MessageEntity.acceptsSentCallback(attempt: Int): Boolean =
+    status == MessageStatus.SENDING && retryCount == attempt
 
 sealed interface SmsSendResult {
     data class Success(val messageId: String) : SmsSendResult

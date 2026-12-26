@@ -34,6 +34,6 @@ class SmsRetryManager(
     }
 
     private companion object {
-        val RETRY_DELAYS_MS = listOf(0L, 30_000L, 60_000L, 300_000L)
+        val RETRY_DELAYS_MS = listOf(15_000L, 30_000L, 60_000L, 300_000L)
     }
 }

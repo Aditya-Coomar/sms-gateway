@@ -2,7 +2,6 @@ package com.aditya.simgateway.presentation.dashboard
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import com.aditya.simgateway.core.diagnostics.EventCategory
 import com.aditya.simgateway.core.diagnostics.EventLogger
 import com.aditya.simgateway.core.device.BatteryInfoProvider
@@ -13,12 +12,9 @@ import com.aditya.simgateway.domain.model.BatteryInfo
 import com.aditya.simgateway.domain.model.GatewayHealth
 import com.aditya.simgateway.domain.model.NetworkInfo
 import com.aditya.simgateway.domain.model.SimInfo
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 data class DashboardUiState(
     val health: GatewayHealth = GatewayHealth(
@@ -49,19 +45,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     private var hasLoggedInitialSnapshot = false
-
-    init {
-        startPeriodicRefresh()
-    }
-
-    private fun startPeriodicRefresh() {
-        viewModelScope.launch {
-            while (isActive) {
-                refreshData()
-                delay(5_000L)
-            }
-        }
-    }
 
     fun refreshData() {
         val context = getApplication<Application>()

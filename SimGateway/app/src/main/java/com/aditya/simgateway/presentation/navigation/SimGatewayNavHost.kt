@@ -1,7 +1,11 @@
 package com.aditya.simgateway.presentation.navigation
 
 import android.net.Uri
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.drawBehind
+import com.aditya.simgateway.presentation.components.glass
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Phone
@@ -42,7 +46,7 @@ sealed class Screen(
     val title: String,
     val icon: ImageVector
 ) {
-    data object Dashboard : Screen("dashboard", "Dashboard", Icons.Default.Home)
+    data object Dashboard : Screen("dashboard", "Home", Icons.Default.Home)
     data object Messages : Screen("messages", "Messages", Icons.Default.Sms)
     data object Logs : Screen("logs", "Logs", Icons.AutoMirrored.Filled.Article)
     data object Device : Screen("device", "Device", Icons.Default.Phone)
@@ -64,10 +68,13 @@ fun SimGatewayNavHost() {
     val currentDestination = navBackStackEntry?.destination
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Black,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         bottomBar = {
-            NavigationBar(
-                containerColor = DarkSurface,
+            if (screens.any { it.route == currentDestination?.route }) NavigationBar(
+                modifier = Modifier.navigationBarsPadding().padding(horizontal = 10.dp).glass(),
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                containerColor = Color.Transparent,
                 tonalElevation = 0.dp
             ) {
                 screens.forEach { screen ->
@@ -75,7 +82,11 @@ fun SimGatewayNavHost() {
                         it.route == screen.route
                     } == true
 
+                    val accent = MaterialTheme.colorScheme.primary
                     NavigationBarItem(
+                        modifier = Modifier.drawBehind {
+                            if (selected) drawRect(accent, size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()))
+                        },
                         selected = selected,
                         onClick = {
                             navController.navigate(screen.route) {
@@ -89,18 +100,18 @@ fun SimGatewayNavHost() {
                         icon = {
                             Icon(
                                 imageVector = screen.icon,
-                                contentDescription = screen.title
+                                contentDescription = null
                             )
                         },
                         label = {
-                            Text(text = screen.title)
+                            Text(text = screen.title, fontSize = 10.sp, maxLines = 1, style = MaterialTheme.typography.labelSmall)
                         },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
                             selectedTextColor = MaterialTheme.colorScheme.primary,
                             unselectedIconColor = TextSecondary,
                             unselectedTextColor = TextSecondary,
-                            indicatorColor = DarkCard
+                            indicatorColor = Color.Transparent
                         )
                     )
                 }
@@ -110,10 +121,10 @@ fun SimGatewayNavHost() {
         NavHost(
             navController = navController,
             startDestination = Screen.Dashboard.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(innerPadding).imePadding()
         ) {
             composable(Screen.Dashboard.route) {
-                DashboardScreen()
+                DashboardScreen(onCompose = { navController.navigate("testSms") { launchSingleTop = true } })
             }
             composable(Screen.Messages.route) {
                 MessagesScreen(
@@ -143,7 +154,12 @@ fun SimGatewayNavHost() {
             }
             composable("testSms") {
                 TestSmsScreen(
-                    onBack = navController::popBackStack
+                    onBack = navController::popBackStack,
+                    onSubmitted = { id ->
+                        navController.navigate("messageDetails/" + Uri.encode(id)) {
+                            popUpTo("testSms") { inclusive = true }
+                        }
+                    }
                 )
             }
         }

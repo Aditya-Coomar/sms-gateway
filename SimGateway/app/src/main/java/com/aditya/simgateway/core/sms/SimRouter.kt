@@ -13,8 +13,9 @@ class SimRouter(
 ) {
 
     @Suppress("DEPRECATION")
-    fun getSmsManager(slotIndex: Int): SmsManager {
+    fun getSmsManager(slotIndex: Int, expectedSubscriptionId: Int): SmsManager {
         val subscriptionId = resolveSubscriptionId(slotIndex)
+        check(subscriptionId == expectedSubscriptionId) { "Selected SIM changed" }
         return SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
     }
 
